@@ -54,6 +54,8 @@ header h1 svg{flex:none}
 .tabs button{padding:8px 12px;border-radius:9px;font-weight:600;font-size:15px;color:var(--mut);min-height:40px}
 .tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .sub{color:var(--mut);font-size:15px;margin:0 0 14px}
+.pbar{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin:0 0 10px;padding:10px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:15px;text-align:left;color:inherit}
+.pbar .pl{color:var(--mut);font-size:13px;display:block}.pbar b{font-size:16px}.pbar .pc{color:var(--acc);font-weight:600;font-size:14px;white-space:nowrap}
 .lift{background:var(--card);border-radius:18px;padding:14px 14px 16px;margin-bottom:12px}
 .lhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .lname{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:0}
@@ -227,7 +229,7 @@ const LIB=[
  {n:'Dumbbell Lunge',w:20,s:3,r:8,rx:12,c:1},{n:'Lat Pulldown',w:70,s:3,r:8,rx:12},{n:'Tricep Pushdown',w:30,s:3,r:10,rx:15},{n:'Plank (sec)',w:0,s:3,r:30,rx:60}
 ];
 const KEY='liftlog.v1';
-const fresh=()=>({v:2,updatedAt:0,settings:{unit:'lb',rest:90,failRest:180,sound:true,wake:false},lifts:{},custom:[],program:{days:[],next:0},ptype:'5x5',p531:{tm:{},orm:{},cycle:1,week:1,done:[],days:[],deload:true},current:null,timer:null,deleted:[]});
+const fresh=()=>({v:2,updatedAt:0,settings:{unit:'lb',rest:90,failRest:180,sound:true,ringer:true,wake:false},lifts:{},custom:[],program:{days:[],next:0},ptype:'5x5',p531:{tm:{},orm:{},cycle:1,week:1,done:[],days:[],deload:true},current:null,timer:null,deleted:[]});
 let S=fresh(),H=[];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
@@ -413,8 +415,18 @@ function extraAct(act){
 }
 
 /* ---------- sound / wake ---------- */
-let AC=null;
-function unlockAudio(){try{if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(C)AC=new C()}if(AC&&AC.state==='suspended')AC.resume()}catch(e){}}
+let AC=null,silentEl=null;
+/* iPhone: play beeps through the media channel so the ringer (silent) switch doesn't mute them. */
+function silentWav(){const n=8000,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,t)=>{for(let i=0;i<t.length;i++)b[o+i]=t.charCodeAt(i)};
+  w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
+  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+function audioMode(){
+  const on=!!S.settings.sound&&S.settings.ringer!==false;
+  try{if(navigator.audioSession){navigator.audioSession.type=on?'playback':'auto';return}}catch(e){}
+  const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);if(!ios)return;
+  try{if(on){if(!silentEl){silentEl=new Audio(silentWav());silentEl.loop=true;silentEl.setAttribute('playsinline','')}const pr=silentEl.play();if(pr&&pr.catch)pr.catch(()=>{})}else if(silentEl)silentEl.pause()}catch(e){}
+}
+function unlockAudio(){audioMode();try{if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(C)AC=new C()}if(AC&&AC.state==='suspended')AC.resume()}catch(e){}}
 addEventListener('pointerdown',unlockAudio,{capture:true});
 function beep(times=3){
   if(S.settings.sound&&AC){try{const t0=AC.currentTime+.02;for(let i=0;i<times;i++){const o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.value=i===times-1?1320:880;g.gain.setValueAtTime(0.0001,t0+i*.32);g.gain.exponentialRampToValueAtTime(.25,t0+i*.32+.02);g.gain.exponentialRampToValueAtTime(0.0001,t0+i*.32+.22);o.connect(g).connect(AC.destination);o.start(t0+i*.32);o.stop(t0+i*.32+.25)}}catch(e){}}
@@ -523,10 +535,10 @@ function outcome(it){
   if(!any)return{skip:true};
   const clean=d.every(x=>x!==null&&x>=top),missed=d.some(x=>x===null||x<it.r);
   if(clean){const up=L.cmp&&it.w>0&&L.inc>0;return{next:up?it.w+L.inc:it.w,up,clean,acc:!L.cmp}}
-  if(missed&&L.cmp){const fails=(L.fails||0)+1;
+  if(missed&&L.cmp){const fw=L.fw!=null?L.fw:L.w,fails=(fw===it.w?(L.fails||0):0)+1;
     if(fails>=3&&it.w>0){const step=kg()?2.5:5;return{next:Math.max(0,Math.round(it.w*0.9/step)*step),deload:true,fails}}
     return{next:it.w,fails,missed}}
-  return{next:it.w,fails:L.fails||0,missed,range:!missed};
+  return{next:it.w,fails:missed?(L.fails||0):0,missed,range:!missed};
 }
 function finishWorkout(){
   const W=S.current;if(!W)return;
@@ -535,7 +547,7 @@ function finishWorkout(){
     const o=outcome(it);if(o.skip)continue;
     if(o.plan){items.push({n:it.n,w:it.w,r:it.r,rx:it.r,ws:it.plan.map(p=>p.w),rs:it.plan.map(p=>p.r),reps:setsFor(it).map(x=>x===null?0:x)});continue}
     const L=liftInfo(it.n);
-    L.w=o.next;L.s=it.s;L.r=it.r;L.rx=topR(it);L.fails=o.clean||o.deload?0:o.fails;
+    L.w=o.next;L.s=it.s;L.r=it.r;L.rx=topR(it);L.fails=o.clean||o.deload?0:o.fails;L.fw=L.fails?it.w:null;
     items.push({n:it.n,w:it.w,r:it.r,rx:topR(it),reps:setsFor(it).map(x=>x===null?0:x)});
   }
   if(items.length){const h={id:uid(),date:Date.now(),start:W.started,unit:S.settings.unit,items};if(W.day)h.day=W.day;if(W.label)h.label=W.label;H.unshift(h);pushHist(h)}
@@ -579,6 +591,12 @@ function heatmap(){
   const n30=H.filter(h=>h.date>=+ago).length;
   const sum=H.length?n30+' workout'+(n30===1?'':'s')+' in the last 30 days':'Days you train light up here';
   return `<section class="lift"><div class="hmh"><b>Training days</b><span>${sum}</span></div><div class="hm" role="img" aria-label="Calendar of training days. ${esc(sum)}.">${cells}</div></section>`;
+}
+function progBar(){
+  let name,detail='';
+  if(S.ptype==='531'){const P=p531();name='5/3/1';detail='Cycle '+P.cycle+' · Week '+P.week}
+  else{name='5×5 rotation';const ds=progDays();detail=ds.length?ds.map(d=>esc(d.name)).join(', '):'No workouts set up yet'}
+  return `<button class="pbar" data-tab-go="program" aria-label="Current program: ${name}. Open program"><span><span class="pl">Current program</span><b>${name}</b>${detail?` <span style="color:var(--mut)">· ${detail}</span>`:''}</span><span class="pc">Change</span></button>`;
 }
 function workoutView(){
   const W=S.current,unit=S.settings.unit;
@@ -675,11 +693,12 @@ function settingsView(){
    <div class="srow"><div><div class="t">Rest after a set</div><div class="d">Starts when you tap a set</div></div><div class="step"><button data-rest="-15" aria-label="Shorter rest">−</button><span class="num" style="width:64px;text-align:center;font-size:22px;font-weight:700">${mmss(st.rest)}</span><button data-rest="15" aria-label="Longer rest">+</button></div></div>
    <div class="srow"><div><div class="t">Rest after a missed set</div><div class="d">When you log fewer reps</div></div><div class="step"><button data-frest="-15" aria-label="Shorter rest after a missed set">−</button><span class="num" style="width:64px;text-align:center;font-size:22px;font-weight:700">${mmss(st.failRest)}</span><button data-frest="15" aria-label="Longer rest after a missed set">+</button></div></div>
    <div class="srow"><div><div class="t">Sound when rest ends</div><div class="d"><button class="btn small ghost" data-act="test" style="margin-top:6px">Test sound</button></div></div><button class="switch" role="switch" aria-checked="${st.sound}" data-toggle="sound" aria-label="Sound when rest ends"></button></div>
+   <div class="srow"><div><div class="t">Beep with ringer off</div><div class="d">On iPhone, beeps play even when the side switch is on silent, while Lift Log is open on screen. Music from other apps may pause while it's on.</div></div><button class="switch" role="switch" aria-checked="${st.ringer!==false}" data-toggle="ringer" aria-label="Beep with ringer off" ${st.sound?'':'disabled style="opacity:.45"'}></button></div>
    <div class="srow"><div><div class="t">Keep screen on</div><div class="d">So the timer stays visible while you lift</div></div><button class="switch" role="switch" aria-checked="${st.wake}" data-toggle="wake" aria-label="Keep screen on"></button></div>
   </div>
   <h2 style="font:700 24px/1.1 'Barlow Condensed',sans-serif;margin:18px 2px 8px">Your lifts</h2>
-  <p class="note" style="margin-top:0">Next weight is what a lift starts at next time. Compound lifts go up by the jump after a workout where every set hits its reps (the top number when you use a range). Accessory lifts don't go up on their own. If a compound lift misses reps three workouts in a row, it drops about 10%.</p>
-  ${known.length?`<div class="sgroup">${known.map(n=>{const L=S.lifts[n];const isC=S.custom.some(c=>c.n===n);return `<div class="srow lrow" data-lift="${esc(n)}"><div><div class="t">${esc(n)}</div><div class="d">Next ${fmtW(L.w)} ${unit} · ${fmtSR(L)}${L.fails?` · missed ${L.fails}×`:''}${isC?` · <button style="color:var(--acc);font-weight:600;padding:4px 0" data-rmcustom="${esc(n)}">remove</button>`:''}</div></div>
+  <p class="note" style="margin-top:0">Next weight is what a lift starts at next time. Compound lifts go up by the jump after a workout where every set hits its reps (the top number when you use a range). Accessory lifts don't go up on their own. If a compound lift misses reps three workouts in a row at the same weight, it drops 10% (rounded to the nearest 5 lb or 2.5 kg) and climbs back up by the jump. A workout where it hits its reps starts the count over.</p>
+  ${known.length?`<div class="sgroup">${known.map(n=>{const L=S.lifts[n];const isC=S.custom.some(c=>c.n===n);return `<div class="srow lrow" data-lift="${esc(n)}"><div><div class="t">${esc(n)}</div><div class="d">Next ${fmtW(L.w)} ${unit} · ${fmtSR(L)}${L.fails?` · missed ${L.fails} of 3`:''}${isC?` · <button style="color:var(--acc);font-weight:600;padding:4px 0" data-rmcustom="${esc(n)}">remove</button>`:''}</div></div>
    <div style="display:grid;gap:6px;justify-items:end"><label class="check" style="min-height:32px">Compound <button class="switch" role="switch" aria-checked="${!!L.cmp}" data-cmp aria-label="${esc(n)} is a compound lift"></button></label>
    <label style="display:flex;align-items:center;gap:6px;color:var(--mut);font-size:14px;${L.cmp?'':'opacity:.45'}">Jump <span class="step"><button data-inc="-1" aria-label="Smaller jump">−</button><input class="num" type="number" inputmode="decimal" step="any" min="0" value="${fmtW(L.inc)}" data-incv aria-label="${esc(n)} weight jump"><button data-inc="1" aria-label="Bigger jump">+</button></span></label></div></div>`}).join('')}</div>`:`<p class="note">Lifts you use show up here.</p>`}
   <p class="note">${esc(syncLabel)}.</p>
@@ -745,7 +764,7 @@ function program5View(){
 function render(){
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab));
   const v=$('view');
-  v.innerHTML=tab==='workout'?workoutView():tab==='program'?programView():tab==='history'?historyView():settingsView();
+  v.innerHTML=tab==='workout'?progBar()+workoutView():tab==='program'?programView():tab==='history'?historyView():settingsView();
 }
 function rerenderKeepFocus(){const a=document.activeElement,id=a&&a.id;render();if(id&&$(id)){$(id).focus()}}
 
@@ -791,6 +810,7 @@ function confirmFinish(){
     if(o.up)return `<div class="res"><span>${esc(it.n)}</span><span class="up">${fmtW(it.w)} → ${fmtW(o.next)} ${u} next time</span></div>`;
     if(o.clean)return `<div class="res"><span>${esc(it.n)}</span><span class="up">${o.acc&&it.w>0?'Goal met. Raise it when you\'re ready':'Goal met'}</span></div>`;
     if(o.range)return `<div class="res"><span>${esc(it.n)}</span><span class="same">Stays at ${fmtW(it.w)} ${u} (top of range not reached yet)</span></div>`;
+    if(o.fails)return `<div class="res"><span>${esc(it.n)}</span><span class="same">Stays at ${fmtW(it.w)} ${u} (missed ${o.fails} of 3 in a row${o.fails===2?', next miss drops it 10%':''})</span></div>`;
     return `<div class="res"><span>${esc(it.n)}</span><span class="same">Stays at ${fmtW(it.w)} ${u} (missed reps)</span></div>`}).join('');
   const open=W.items.some(it=>setsFor(it).some(x=>x===null));
   sheetOpen(`<h2>Finish workout?</h2>${open?'<p class="sub">Some sets aren\'t marked done. They count as missed.</p>':''}${rows}
@@ -854,7 +874,7 @@ $('view').addEventListener('click',e=>{
   const un=e.target.closest('[data-unit]');if(un){setUnit(un.dataset.unit);return}
   const rs=e.target.closest('[data-rest]');if(rs){S.settings.rest=clamp(S.settings.rest+ +rs.dataset.rest,15,600);touch();render();return}
   const fr=e.target.closest('[data-frest]');if(fr){S.settings.failRest=clamp(S.settings.failRest+ +fr.dataset.frest,15,900);touch();render();return}
-  const tg=e.target.closest('[data-toggle]');if(tg){const k=tg.dataset.toggle;S.settings[k]=!S.settings[k];touch();render();if(k==='wake')applyWake();return}
+  const tg=e.target.closest('[data-toggle]');if(tg){const k=tg.dataset.toggle;S.settings[k]=k==='ringer'?S.settings.ringer===false:!S.settings[k];touch();render();if(k==='wake')applyWake();if(k==='sound'||k==='ringer')audioMode();return}
   const rc=e.target.closest('[data-rmcustom]');if(rc){const n=rc.dataset.rmcustom;S.custom=S.custom.filter(c=>c.n!==n);delete S.lifts[n];touch();render();return}
   const cm=e.target.closest('[data-cmp]');if(cm){const L=S.lifts[cm.closest('[data-lift]').dataset.lift];if(L){L.cmp=!L.cmp;touch();render()}return}
   const inc=e.target.closest('[data-inc]');if(inc){const n=inc.closest('[data-lift]').dataset.lift,L=S.lifts[n],st=kg()?1.25:2.5;L.inc=Math.max(0,Math.round((L.inc+ +inc.dataset.inc*st)*100)/100);touch();render();return}
