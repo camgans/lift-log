@@ -56,6 +56,10 @@ header h1 svg{flex:none}
 .lname{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:0}
 .icon{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;color:var(--mut)}
 .icon:active{background:var(--card2)}
+.icon[aria-label]{position:relative}
+.icon[aria-label]::after{content:attr(aria-label);position:absolute;top:calc(100% + 6px);right:0;z-index:50;background:var(--ink);color:var(--bg);font:600 13px/1.2 system-ui,sans-serif;padding:6px 9px;border-radius:8px;white-space:nowrap;pointer-events:none;opacity:0;transform:translateY(-3px);transition:opacity .12s,transform .12s}
+@media (hover:hover){.icon[aria-label]:hover::after{opacity:1;transform:none;transition-delay:.25s}}
+.icon[aria-label]:focus-visible::after{opacity:1;transform:none}
 .wrow{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
 .step{display:flex;align-items:center;background:var(--bg);border-radius:12px;border:1px solid var(--line)}
 .step button{width:44px;height:48px;font-size:24px;font-weight:600;color:var(--ink)}
