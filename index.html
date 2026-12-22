@@ -365,6 +365,10 @@ function beep(times=3){
   if(S.settings.sound&&AC){try{const t0=AC.currentTime+.02;for(let i=0;i<times;i++){const o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.value=i===times-1?1320:880;g.gain.setValueAtTime(0.0001,t0+i*.32);g.gain.exponentialRampToValueAtTime(.25,t0+i*.32+.02);g.gain.exponentialRampToValueAtTime(0.0001,t0+i*.32+.22);o.connect(g).connect(AC.destination);o.start(t0+i*.32);o.stop(t0+i*.32+.25)}}catch(e){}}
   try{navigator.vibrate&&navigator.vibrate([250,120,250,120,400])}catch(e){}
 }
+function warnBeep(){
+  if(S.settings.sound&&AC){try{const t0=AC.currentTime+.02;for(let i=0;i<2;i++){const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=660;const s=t0+i*.2;g.gain.setValueAtTime(0.0001,s);g.gain.exponentialRampToValueAtTime(.3,s+.02);g.gain.exponentialRampToValueAtTime(0.0001,s+.12);o.connect(g).connect(AC.destination);o.start(s);o.stop(s+.14)}}catch(e){}}
+  try{navigator.vibrate&&navigator.vibrate(150)}catch(e){}
+}
 let wakeLock=null;
 async function applyWake(){
   try{if(S.settings.wake&&navigator.wakeLock&&!wakeLock&&document.visibilityState==='visible'){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}
@@ -375,13 +379,14 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ---------- timer ---------- */
 let tickInt=null,overShown=false;
 const mmss=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-function startTimer(dur,key,label){S.timer={endAt:Date.now()+dur*1000,dur,key,label,fired:false};overShown=false;touch();resumeTimer()}
+function startTimer(dur,key,label){S.timer={endAt:Date.now()+dur*1000,dur,key,label,fired:false,warned:false};overShown=false;touch();resumeTimer()}
 function resumeTimer(){clearInterval(tickInt);if(S.timer){tickInt=setInterval(tick,250);tick()}else{$('timer').className=''}}
 function stopTimer(){S.timer=null;clearInterval(tickInt);$('timer').className='';document.title='Lift Log';touch()}
 function tick(){
   const T=S.timer;if(!T){$('timer').className='';return}
   const left=(T.endAt-Date.now())/1000,el=$('timer');
   if(left>0){
+    if(!T.warned&&left<=10.25&&T.dur>12){T.warned=true;touch();if(left>7)warnBeep()}
     el.className='show';$('tnum').textContent=mmss(left);$('tlab').innerHTML='Rest<br>'+esc(T.label||'');
     $('tbar').style.width=Math.min(100,100*(1-left/T.dur))+'%';document.title=mmss(left)+' rest · Lift Log';
   }else{
@@ -391,7 +396,7 @@ function tick(){
     if(left<-600)stopTimer();
   }
 }
-$('tplus').onclick=()=>{if(!S.timer)return;const T=S.timer;if(T.endAt<Date.now()){T.endAt=Date.now();T.fired=false}T.endAt+=30000;T.dur+=30;touch();tick()};
+$('tplus').onclick=()=>{if(!S.timer)return;const T=S.timer;if(T.endAt<Date.now()){T.endAt=Date.now();T.fired=false}T.endAt+=30000;T.dur+=30;if(T.endAt-Date.now()>10500)T.warned=false;touch();tick()};
 $('tminus').onclick=()=>{if(!S.timer)return;S.timer.endAt-=15000;touch();tick()};
 $('tskip').onclick=stopTimer;
 
