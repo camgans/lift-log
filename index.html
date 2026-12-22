@@ -373,7 +373,14 @@ $('view').addEventListener('submit',e=>{const f=e.target.closest('[data-form]');
 
 /* Move or back up data with a transfer code */
 function exportCode(){const j=JSON.stringify({v:1,S:Object.assign({},S,{timer:null}),H});return 'LIFTLOG1:'+btoa(unescape(encodeURIComponent(j)))}
-function readCode(t){t=(t||'').replace(/\s+/g,'');const i=t.indexOf('LIFTLOG1:');if(i<0)throw new Error('bad');const j=JSON.parse(decodeURIComponent(escape(atob(t.slice(i+9)))));if(!j||!j.S||typeof j.S!=='object')throw new Error('bad');return j}
+function readCode(t){
+  // Tolerant: ignores spaces, line breaks and invisible characters a copy can add, text around the code, and either base64 form.
+  t=String(t||'').replace(/[\s\u00ad\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g,'');
+  const i=t.search(/LIFTLOG1:/i);if(i<0)throw new Error('none');
+  const m=t.slice(i+9).match(/^[A-Za-z0-9+\/_-]+/);if(!m)throw new Error('damaged');
+  let b=m[0].replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';
+  let j;try{j=JSON.parse(decodeURIComponent(escape(atob(b))))}catch(e){throw new Error('damaged')}
+  if(!j||!j.S||typeof j.S!=='object')throw new Error('damaged');return j}
 async function copyText(t,el){try{await navigator.clipboard.writeText(t);return true}catch(e){}try{el.focus();el.select();el.setSelectionRange(0,t.length);return document.execCommand('copy')}catch(e){return false}}
 function dataSection(){
   return `<h2 style="font:700 24px/1.1 'Barlow Condensed',sans-serif;margin:18px 2px 8px">Move or back up your data</h2>
@@ -395,7 +402,7 @@ function extraAct(act){
   if(act==='authforgot'){forgotPw();return true}
   if(act==='export'){const c=exportCode(),el=$('xcode');el.hidden=false;el.value=c;copyText(c,el).then(ok=>toast(ok?'Backup code copied':'Select the code and copy it'));return true}
   if(act==='import'){
-    let j;try{j=readCode($('icode').value)}catch(e){toast("That code didn't work. Copy the whole code and try again.");return true}
+    let j;try{j=readCode($('icode').value)}catch(e){toast(e.message==='none'?"There's no transfer code in the box. It starts with LIFTLOG1:":"That code looks cut off or changed. Copy the whole code again and paste it.",4000);return true}
     const n=(j.H||[]).length;
     confirmBox('Replace what\u2019s on this phone?',`This loads ${n} workout${n===1?'':'s'} plus the program and lifts from the code, and replaces what's here now.`,'Import',()=>{
       S=Object.assign(fresh(),j.S,{timer:null});S.settings=Object.assign(fresh().settings,j.S.settings||{});H=Array.isArray(j.H)?j.H:[];
@@ -793,7 +800,7 @@ function confirmBox(title,msg,yes,fn){
   sheetOpen(`<h2>${esc(title)}</h2><p class="sub">${esc(msg)}</p><div class="row"><button class="btn ghost" data-act="close">Cancel</button><button class="btn pri" id="yes">${esc(yes)}</button></div>`);
   $('yes').onclick=()=>{sheetClose();fn()};
 }
-let toastT=null;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),1800)}
+let toastT=null;function toast(m,ms){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),ms||1800)}
 
 /* ---------- events ---------- */
 document.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;render();scrollTo(0,0)}});
