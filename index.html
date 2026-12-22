@@ -436,19 +436,26 @@ function warnBeep(){
   if(S.settings.sound&&AC){try{const t0=AC.currentTime+.02;for(let i=0;i<2;i++){const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=660;const s=t0+i*.2;g.gain.setValueAtTime(0.0001,s);g.gain.exponentialRampToValueAtTime(.3,s+.02);g.gain.exponentialRampToValueAtTime(0.0001,s+.12);o.connect(g).connect(AC.destination);o.start(s);o.stop(s+.14)}}catch(e){}}
   try{navigator.vibrate&&navigator.vibrate(150)}catch(e){}
 }
-let wakeLock=null;
+let wakeLock=null,wakeBusy=false;
+/* Screen stays awake during a rest timer (and 2 min after it ends), or all the time with Keep screen on. */
+const timerWake=()=>!!S.timer&&(S.timer.endAt-Date.now())>-120000;
 async function applyWake(){
-  try{if(S.settings.wake&&navigator.wakeLock&&!wakeLock&&document.visibilityState==='visible'){wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null})}
-  else if(!S.settings.wake&&wakeLock){await wakeLock.release();wakeLock=null}}catch(e){if(S.settings.wake)toast("This browser didn't allow keeping the screen on");S.settings.wake=false;touch();if(tab==='settings')render()}
+  const need=!!S.settings.wake||timerWake();
+  try{
+    if(need&&navigator.wakeLock&&!wakeLock&&!wakeBusy&&document.visibilityState==='visible'){
+      wakeBusy=true;try{const l=await navigator.wakeLock.request('screen');wakeLock=l;l.addEventListener('release',()=>{if(wakeLock===l)wakeLock=null})}finally{wakeBusy=false}
+      if(!(S.settings.wake||timerWake()))applyWake()}
+    else if(!need&&wakeLock){const l=wakeLock;wakeLock=null;await l.release()}
+  }catch(e){if(S.settings.wake){toast("This browser didn't allow keeping the screen on");S.settings.wake=false;touch();if(tab==='settings')render()}}
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){applyWake();tick();if(USER)pullCloud()}});
 
 /* ---------- timer ---------- */
 let tickInt=null,overShown=false;
 const mmss=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-function startTimer(dur,key,label){S.timer={endAt:Date.now()+dur*1000,dur,key,label,fired:false,warned:false};overShown=false;touch();resumeTimer()}
+function startTimer(dur,key,label){S.timer={endAt:Date.now()+dur*1000,dur,key,label,fired:false,warned:false};overShown=false;touch();resumeTimer();applyWake()}
 function resumeTimer(){clearInterval(tickInt);if(S.timer){tickInt=setInterval(tick,250);tick()}else{$('timer').className=''}}
-function stopTimer(){S.timer=null;clearInterval(tickInt);$('timer').className='';document.title='Lift Log';touch()}
+function stopTimer(){S.timer=null;clearInterval(tickInt);$('timer').className='';document.title='Lift Log';touch();applyWake()}
 function tick(){
   const T=S.timer;if(!T){$('timer').className='';return}
   const left=(T.endAt-Date.now())/1000,el=$('timer');
@@ -460,10 +467,11 @@ function tick(){
     el.className='show over';$('tnum').textContent='Go';$('tlab').innerHTML='Rest over<br>'+(left>-60?'next set':mmss(-left)+' ago');
     $('tbar').style.width='100%';document.title='Rest over · Lift Log';
     if(!T.fired){T.fired=true;touch();if(left>-15)beep()}
+    if(left<-120&&wakeLock&&!S.settings.wake)applyWake();
     if(left<-600)stopTimer();
   }
 }
-$('tplus').onclick=()=>{if(!S.timer)return;const T=S.timer;if(T.endAt<Date.now()){T.endAt=Date.now();T.fired=false}T.endAt+=30000;T.dur+=30;if(T.endAt-Date.now()>10500)T.warned=false;touch();tick()};
+$('tplus').onclick=()=>{if(!S.timer)return;const T=S.timer;if(T.endAt<Date.now()){T.endAt=Date.now();T.fired=false}T.endAt+=30000;T.dur+=30;if(T.endAt-Date.now()>10500)T.warned=false;touch();tick();applyWake()};
 $('tminus').onclick=()=>{if(!S.timer)return;S.timer.endAt-=15000;touch();tick()};
 $('tskip').onclick=stopTimer;
 
@@ -694,7 +702,7 @@ function settingsView(){
    <div class="srow"><div><div class="t">Rest after a missed set</div><div class="d">When you log fewer reps</div></div><div class="step"><button data-frest="-15" aria-label="Shorter rest after a missed set">−</button><span class="num" style="width:64px;text-align:center;font-size:22px;font-weight:700">${mmss(st.failRest)}</span><button data-frest="15" aria-label="Longer rest after a missed set">+</button></div></div>
    <div class="srow"><div><div class="t">Sound when rest ends</div><div class="d"><button class="btn small ghost" data-act="test" style="margin-top:6px">Test sound</button></div></div><button class="switch" role="switch" aria-checked="${st.sound}" data-toggle="sound" aria-label="Sound when rest ends"></button></div>
    <div class="srow"><div><div class="t">Beep with ringer off</div><div class="d">On iPhone, beeps play even when the side switch is on silent, while Lift Log is open on screen. Music from other apps may pause while it's on.</div></div><button class="switch" role="switch" aria-checked="${st.ringer!==false}" data-toggle="ringer" aria-label="Beep with ringer off" ${st.sound?'':'disabled style="opacity:.45"'}></button></div>
-   <div class="srow"><div><div class="t">Keep screen on</div><div class="d">So the timer stays visible while you lift</div></div><button class="switch" role="switch" aria-checked="${st.wake}" data-toggle="wake" aria-label="Keep screen on"></button></div>
+   <div class="srow"><div><div class="t">Keep screen on</div><div class="d">All the time while Lift Log is open. During a rest timer the screen stays on either way.</div></div><button class="switch" role="switch" aria-checked="${st.wake}" data-toggle="wake" aria-label="Keep screen on"></button></div>
   </div>
   <h2 style="font:700 24px/1.1 'Barlow Condensed',sans-serif;margin:18px 2px 8px">Your lifts</h2>
   <p class="note" style="margin-top:0">Next weight is what a lift starts at next time. Compound lifts go up by the jump after a workout where every set hits its reps (the top number when you use a range). Accessory lifts don't go up on their own. If a compound lift misses reps three workouts in a row at the same weight, it drops 10% (rounded to the nearest 5 lb or 2.5 kg) and climbs back up by the jump. A workout where it hits its reps starts the count over.</p>
