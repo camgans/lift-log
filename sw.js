@@ -1,5 +1,5 @@
 // Lift Log service worker: works offline, picks up updates when online.
-const CACHE = 'liftlog-v4';
+const CACHE = 'liftlog-v5';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'config.js', 'vendor/supabase.js',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png'];
 
@@ -34,7 +34,8 @@ self.addEventListener('fetch', e => {
   // The app's own files: try the network briefly for the newest version, fall back to the saved copy.
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
-    const net = fetch(req).then(r => { if (r && r.ok) c.put(req, r.clone()); return r; });
+    // no-cache: always ask GitHub whether the file changed, so a new version shows on the next open.
+    const net = fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).then(r => { if (r && r.ok) c.put(req, r.clone()); return r; });
     net.catch(() => {});
     const timer = new Promise(res => setTimeout(res, 3000));
     try {
