@@ -84,6 +84,14 @@ header h1 svg{flex:none}
 .fs{color:var(--mut);font-size:14px;font-variant-numeric:tabular-nums}
 .fo{text-align:right;font-weight:600;color:var(--ok);font-size:15px;line-height:1.2}.miss .fo{color:var(--warn)}
 .fo small{font-weight:500;color:var(--mut);font-size:12px}
+.prow2{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.prow2:last-child{border-bottom:0}
+.pw{flex:1;display:grid}.pw b{font:700 22px/1.15 "Barlow Condensed",sans-serif}.pw span{color:var(--mut);font-size:13px}
+.prow2 .step button{width:42px;height:44px;font-size:22px}
+.h2{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:18px 2px 8px}
+.tmf{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:14px}
+.tmf input{width:86px;height:42px;border-radius:10px;border:1px solid var(--line);background:var(--bg);text-align:center;font:700 20px/1 "Barlow Condensed",sans-serif}
+.hcard.cur{outline:2px solid var(--acc);outline-offset:-2px}
 .lift.open{outline:2px solid var(--ok);outline-offset:-2px}
 .btn.small svg{width:18px;height:18px}
 .hint{font-size:14px;color:var(--mut);margin-top:10px}
@@ -199,7 +207,7 @@ const LIB=[
  {n:'Dumbbell Lunge',w:20,s:3,r:8,rx:12,c:1},{n:'Lat Pulldown',w:70,s:3,r:8,rx:12},{n:'Tricep Pushdown',w:30,s:3,r:10,rx:15},{n:'Plank (sec)',w:0,s:3,r:30,rx:60}
 ];
 const KEY='liftlog.v1';
-const fresh=()=>({v:2,updatedAt:0,settings:{unit:'lb',rest:90,failRest:180,sound:true,wake:false},lifts:{},custom:[],program:{days:[],next:0},current:null,timer:null,deleted:[]});
+const fresh=()=>({v:2,updatedAt:0,settings:{unit:'lb',rest:90,failRest:180,sound:true,wake:false},lifts:{},custom:[],program:{days:[],next:0},ptype:'5x5',p531:{tm:{},orm:{},cycle:1,week:1,done:[],days:[],deload:true},current:null,timer:null,deleted:[]});
 let S=fresh(),H=[];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
@@ -387,6 +395,40 @@ $('tplus').onclick=()=>{if(!S.timer)return;const T=S.timer;if(T.endAt<Date.now()
 $('tminus').onclick=()=>{if(!S.timer)return;S.timer.endAt-=15000;touch();tick()};
 $('tskip').onclick=stopTimer;
 
+/* ---------- 5/3/1 ---------- */
+const W531=[{lab:'5s week',s:[[65,5],[75,5],[85,5,1]]},{lab:'3s week',s:[[70,3],[80,3],[90,3,1]]},{lab:'5/3/1 week',s:[[75,5],[85,3],[95,1,1]]},{lab:'Deload week',s:[[40,5],[50,5],[60,5]]}];
+const MAIN4=['Overhead Press','Deadlift','Bench Press','Squat'];
+const isLower=n=>/squat|deadlift/i.test(n);
+function p531(){const P=S.p531;if(!P.tm)P.tm={};if(!P.orm)P.orm={};if(!P.done)P.done=[];if(!P.days||!P.days.length)P.days=MAIN4.map(m=>({id:uid(),main:m,acc:[]}));return P}
+const rnd=w=>{const st=kg()?2.5:5;return Math.round(w/st)*st};
+const weeksN=()=>S.p531.deload===false?3:4;
+const tmOf=n=>S.p531.tm[n]||0;
+const bump=n=>kg()?(isLower(n)?5:2.5):(isLower(n)?10:5);
+function planFor(week,tm){return W531[week-1].s.map(([pc,r,a])=>({w:rnd(tm*pc/100),r,a:!!a,p:pc}))}
+function next531(){const P=p531();return P.days.find(d=>!P.done.includes(d.id))||P.days[0]}
+function start531(id){
+  const P=p531(),D=P.days.find(d=>d.id===id);if(!D)return;
+  const plan=planFor(P.week,tmOf(D.main));
+  S.current={started:Date.now(),items:[],d531:id,label:'Cycle '+P.cycle+' · Week '+P.week+' · '+D.main+' day'};
+  S.current.items.push({id:uid(),n:D.main,w:plan[plan.length-1].w,s:plan.length,r:plan[0].r,rx:plan[0].r,plan,lab:W531[P.week-1].lab,done:Array(plan.length).fill(null)});
+  for(const a of D.acc){const L=liftInfo(a.n);S.current.items.push({id:uid(),n:a.n,w:L.w,s:a.s,r:a.r,rx:topR(a),done:Array(a.s).fill(null)})}
+  touch();
+}
+function advance531(id){
+  const P=p531();if(!P.done.includes(id))P.done.push(id);
+  if(!P.days.every(d=>P.done.includes(d.id)))return 'day';
+  P.done=[];P.week++;
+  if(P.week>weeksN()){P.week=1;P.cycle++;for(const n in P.tm)if(P.tm[n]>0)P.tm[n]+=bump(n);return 'cycle'}
+  return 'week';
+}
+function planHtml(it,d,nextI){
+  const unit=S.settings.unit;
+  return `<p class="kick" style="margin-top:4px">${esc(it.lab||'')}</p><div class="plan">${it.plan.map((p,i)=>{const x=d[i];
+    return `<div class="prow2"><button class="set ${x===null?(i===nextI?'next':''):(x>=p.r?'done':'short')}" data-set="${i}" aria-label="Set ${i+1}, ${fmtW(p.w)} ${unit}${x===null?', not done':', '+x+' reps'}">${x===null?p.r+(p.a?'+':''):x}</button>
+    <div class="pw"><b>${fmtW(p.w)} ${unit} × ${p.r}${p.a?'+':''}</b><span>${p.p}%${p.a?' · as many reps as you can':''}${meta(it.n).bar&&p.w>0?' · '+esc(plates(p.w)):''}</span></div>
+    ${p.a&&x!==null?`<span class="step"><button data-amr="${i}" data-delta="-1" aria-label="One fewer rep">−</button><button data-amr="${i}" data-delta="1" aria-label="One more rep">+</button></span>`:''}</div>`}).join('')}</div>`;
+}
+
 /* ---------- workout ops ---------- */
 function ensureWorkout(){if(!S.current)S.current={started:Date.now(),items:[]};return S.current}
 const LETTERS='ABCDEFG';
@@ -398,7 +440,7 @@ function startDay(id){
   for(const p of D.items){const L=liftInfo(p.n);S.current.items.push({id:uid(),n:p.n,w:L.w,s:p.s,r:p.r,rx:topR(p),done:Array(p.s).fill(null)})}
   touch();
 }
-function swapLift(it,n){const L=liftInfo(n);if(S.timer&&S.timer.key.startsWith(it.id+':'))stopTimer();it.n=n;it.w=L.w;it.done=Array(it.s).fill(null);touch()}
+function swapLift(it,n){const L=liftInfo(n);if(S.timer&&S.timer.key.startsWith(it.id+':'))stopTimer();if(it.plan){it.s=it.plan.length;it.r=it.rx=it.plan[0].r;delete it.plan;delete it.lab}it.n=n;it.w=L.w;it.done=Array(it.s).fill(null);touch()}
 function addLift(n){
   const W=ensureWorkout();const L=liftInfo(n);
   W.items.push({id:uid(),n,w:L.w,s:L.s,r:L.r,rx:topR(L),done:Array(L.s).fill(null)});touch();
@@ -406,12 +448,16 @@ function addLift(n){
 function setsFor(it){if(it.done.length!==it.s){const d=it.done.slice(0,it.s);while(d.length<it.s)d.push(null);it.done=d}return it.done}
 function tapSet(it,i){
   const d=setsFor(it),cur=d[i],key=it.id+':'+i;
-  if(cur===null){d[i]=topR(it);startTimer(S.settings.rest,key,it.n+' · set '+(i+1)+' done')}
-  else if(cur>0){d[i]=cur-1;if(d[i]<it.r&&S.timer&&S.timer.key===key){const st=S.timer.endAt-S.timer.dur*1000;S.timer.dur=S.settings.failRest;S.timer.endAt=st+S.timer.dur*1000;S.timer.fired=false}}
+  const tg=it.plan?it.plan[i].r:topR(it),mn=it.plan?it.plan[i].r:it.r;
+  if(cur===null){d[i]=tg;startTimer(S.settings.rest,key,it.n+' · set '+(i+1)+' done')}
+  else if(cur>0){d[i]=cur-1;if(d[i]<mn&&S.timer&&S.timer.key===key){const st=S.timer.endAt-S.timer.dur*1000;S.timer.dur=S.settings.failRest;S.timer.endAt=st+S.timer.dur*1000;S.timer.fired=false}}
   else{d[i]=null;if(S.timer&&S.timer.key===key)stopTimer()}
   touch();
 }
 function outcome(it){
+  if(it.plan){const d=setsFor(it);if(!d.some(x=>x!==null))return{skip:true};
+    const miss=d.some((x,i)=>x===null||x<it.plan[i].r),ai=it.plan.findIndex(p=>p.a),ar=ai>=0?d[ai]:null;
+    return{plan:true,miss,ar,aw:ai>=0?it.plan[ai].w:0,e1:ar?rnd(it.plan[ai].w*(1+ar/30)):0}}
   const d=setsFor(it),L=liftInfo(it.n),top=topR(it);
   const any=d.some(x=>x!==null);
   if(!any)return{skip:true};
@@ -426,14 +472,17 @@ function finishWorkout(){
   const W=S.current;if(!W)return;
   const items=[];
   for(const it of W.items){
-    const o=outcome(it);if(o.skip)continue;const L=liftInfo(it.n);
+    const o=outcome(it);if(o.skip)continue;
+    if(o.plan){items.push({n:it.n,w:it.w,r:it.r,rx:it.r,ws:it.plan.map(p=>p.w),rs:it.plan.map(p=>p.r),reps:setsFor(it).map(x=>x===null?0:x)});continue}
+    const L=liftInfo(it.n);
     L.w=o.next;L.s=it.s;L.r=it.r;L.rx=topR(it);L.fails=o.clean||o.deload?0:o.fails;
     items.push({n:it.n,w:it.w,r:it.r,rx:topR(it),reps:setsFor(it).map(x=>x===null?0:x)});
   }
-  if(items.length){const h={id:uid(),date:Date.now(),start:W.started,unit:S.settings.unit,items};if(W.day)h.day=W.day;H.unshift(h);pushHist(h)}
+  if(items.length){const h={id:uid(),date:Date.now(),start:W.started,unit:S.settings.unit,items};if(W.day)h.day=W.day;if(W.label)h.label=W.label;H.unshift(h);pushHist(h)}
+  let adv='';if(W.d531&&items.length)adv=advance531(W.d531);
   if(W.dayId&&items.length){const i=S.program.days.findIndex(d=>d.id===W.dayId);if(i>=0)S.program.next=(i+1)%S.program.days.length}
   S.current=null;if(S.timer)stopTimer();touch();sheetClose();tab='history';render();
-  toast(items.length?'Workout saved':'Nothing logged, workout cleared');
+  toast(!items.length?'Nothing logged, workout cleared':adv==='cycle'?'Saved. New cycle, training maxes went up':adv==='week'?'Saved. On to week '+S.p531.week:'Workout saved');
 }
 
 /* ---------- views ---------- */
@@ -454,6 +503,20 @@ function workoutView(){
   const date=new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
   if(!W||!W.items.length){
     const rec=recent().slice(0,8),quick=rec.length?rec:['Squat','Bench Press','Barbell Row','Overhead Press','Deadlift'];
+    if(S.ptype==='531'){
+      const P=p531(),mains=[...new Set(P.days.map(x=>x.main))],missing=mains.filter(n=>!tmOf(n));
+      if(missing.length)return `<p class="sub">${esc(date)}</p><div class="empty"><h2>Enter your training maxes</h2><p>5/3/1 works every set out from a training max. Add one for ${esc(missing.join(', '))} and the weeks fill in.</p><button class="btn pri" data-tab-go="program">Open program</button></div>
+        <div class="actions"><button class="btn ghost" data-act="picker">Pick lifts just for today</button></div>`;
+      const D=next531(),plan=planFor(P.week,tmOf(D.main)),left=P.days.filter(x=>x!==D&&!P.done.includes(x.id));
+      return `<p class="sub">${esc(date)}</p>
+      <section class="lift"><p class="kick">Cycle ${P.cycle} · Week ${P.week} · ${W531[P.week-1].lab}</p><h2 class="lname" style="font-size:34px;margin-bottom:6px">${esc(D.main)} day</h2>
+      ${plan.map(p=>`<div class="nrow"><span><b>${esc(fmtW(p.w)+' '+unit)} × ${p.r}${p.a?'+':''}</b></span><span>${p.p}%</span></div>`).join('')}
+      ${D.acc.map(a=>{const L=liftInfo(a.n);return `<div class="nrow"><span>${esc(a.n)}</span><span>${L.w>0?esc(fmtW(L.w)+' '+unit)+' · ':''}${fmtSR(a)}</span></div>`}).join('')}
+      <div style="margin-top:14px"><button class="btn pri" data-start531="${D.id}">Start ${esc(D.main)} day</button></div></section>
+      ${left.length?`<p class="sub" style="margin-bottom:8px">Or do another day from this week</p><div class="chips left" style="margin-bottom:14px">${left.map(x=>`<button class="chip" data-start531="${x.id}">${esc(x.main)} day</button>`).join('')}</div>`:''}
+      <div class="actions"><button class="btn ghost" data-tab-go="program">See upcoming weeks</button>
+      <button class="btn ghost" data-act="picker">Pick lifts just for today</button></div>`;
+    }
     const days=progDays();
     if(days.length){
       const nx=nextDay();
@@ -473,21 +536,21 @@ function workoutView(){
     <div class="actions"><button class="btn ghost" data-act="picker">More lifts and custom lifts</button></div>`;
   }
   const allDone=W.items.every(it=>setsFor(it).every(x=>x!==null));
-  return `<p class="sub">${W.day?'<b>Workout '+esc(W.day)+'</b> · ':''}${esc(date)} · started ${new Date(W.started).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</p>`+
+  return `<p class="sub">${W.label?'<b>'+esc(W.label)+'</b> · ':W.day?'<b>Workout '+esc(W.day)+'</b> · ':''}${esc(date)} · started ${new Date(W.started).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</p>`+
   W.items.map(it=>{
     const d=setsFor(it);const nextI=d.indexOf(null);
     const fin=d.every(x=>x!==null);
-    if(fin&&!it.open&&justDone!==it.id){const miss=d.some(x=>x<it.r);
+    if(fin&&!it.open&&justDone!==it.id){const miss=d.some((x,i)=>x<(it.plan?it.plan[i].r:it.r));
       return `<section class="lift fin${miss?' miss':''}" data-id="${it.id}"><button class="finrow" data-act="open" aria-label="${esc(it.n)} finished. Open to change sets">
         <span class="ck" aria-hidden="true">${ICON.check}</span>
-        <span class="fi"><span class="lname">${esc(it.n)}</span><span class="fs">${it.w>0?esc(fmtW(it.w)+' '+S.settings.unit)+' · ':''}${d.join(' · ')} reps</span></span>
+        <span class="fi"><span class="lname">${esc(it.n)}</span><span class="fs">${it.plan?esc(it.plan.map((p,i)=>fmtW(p.w)+'×'+d[i]).join(' · ')+' '+S.settings.unit):(it.w>0?esc(fmtW(it.w)+' '+S.settings.unit)+' · ':'')+d.join(' · ')+' reps'}</span></span>
         <span class="fo">${miss?'Missed reps':'Done'}<br><small>Tap to open</small></span></button></section>`}
     return `<section class="lift${fin?' open':''}" data-id="${it.id}">
       <div class="lhead"><h2 class="lname">${esc(it.n)}</h2>
-        <div style="display:flex"><button class="icon" data-act="swap" aria-label="Swap ${esc(it.n)} for another lift today">${ICON.swap}</button><button class="icon" data-act="edit" aria-label="Change sets and reps for ${esc(it.n)}">${ICON.gear}</button>
+        <div style="display:flex"><button class="icon" data-act="swap" aria-label="Swap ${esc(it.n)} for another lift today">${ICON.swap}</button>${it.plan?'':`<button class="icon" data-act="edit" aria-label="Change sets and reps for ${esc(it.n)}">${ICON.gear}</button>`}
         <button class="icon" data-act="remove" aria-label="Remove ${esc(it.n)}">${ICON.x}</button></div></div>
       ${fin?`<button class="btn small ghost" data-act="collapse" style="margin-top:6px">${ICON.check} Close this lift</button>`:''}
-      <div class="wrow">
+      ${it.plan?planHtml(it,d,nextI):`      <div class="wrow">
         <div class="step"><button data-act="wdown" aria-label="Less weight">−</button>
         <input class="num" type="number" inputmode="decimal" step="any" min="0" value="${fmtW(it.w)}" data-act="w" id="w-${it.id}" aria-label="${esc(it.n)} weight"><button data-act="wup" aria-label="More weight">+</button></div>
         <span class="unit">${unit}</span>
@@ -499,7 +562,7 @@ function workoutView(){
         <label>Reps <span class="step"><button data-act="rdown" aria-label="Lower bottom of rep range">−</button><input class="num" type="number" inputmode="numeric" min="1" max="100" value="${it.r}" data-act="r" id="r-${it.id}" aria-label="Reps, bottom of range"><button data-act="rup" aria-label="Raise bottom of rep range">+</button></span></label>
         <label>to <span class="step"><button data-act="xdown" aria-label="Lower top of rep range">−</button><input class="num" type="number" inputmode="numeric" min="1" max="100" value="${topR(it)}" data-act="x" id="x-${it.id}" aria-label="Reps, top of range"><button data-act="xup" aria-label="Raise top of rep range">+</button></span></label>
       </div>
-      <div class="sets">${d.map((x,i)=>`<button class="set ${x===null?(i===nextI?'next':''):(x>=it.r?'done':'short')}" data-set="${i}" aria-label="Set ${i+1}${x===null?', not done':', '+x+' reps'}">${x===null?topR(it):x}</button>`).join('')}</div>
+      <div class="sets">${d.map((x,i)=>`<button class="set ${x===null?(i===nextI?'next':''):(x>=it.r?'done':'short')}" data-set="${i}" aria-label="Set ${i+1}${x===null?', not done':', '+x+' reps'}">${x===null?topR(it):x}</button>`).join('')}</div>`}
     </section>`}).join('')+
   `<p class="hint" style="margin:0 2px 14px">Tap a circle when you finish a set and the rest timer starts. Tap it again to log fewer reps. Swaps and changes here are for today only.${W.items.some(i=>topR(i)>i.r)?' With a rep range, the weight goes up once every set reaches the top number.':''}</p>
   ${quickRow(W)}
@@ -517,8 +580,8 @@ function historyView(){
   <div class="stat"><div class="big">${month}</div><div>this month</div></div>
   <div class="stat"><div class="big">${esc(sqW)}</div><div>latest squat</div></div></div>`+
   H.map(h=>{const d=new Date(h.date),mins=h.start?Math.round((h.date-h.start)/60000):0;
-    return `<article class="hcard"><h3>${h.day?'Workout '+esc(h.day)+' · ':''}${esc(d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}))}<small>${mins?mins+' min':''} <button class="icon" style="display:inline-grid;vertical-align:middle;width:40px;height:40px" data-del="${h.id}" aria-label="Delete this workout">${ICON.x}</button></small></h3>
-    ${h.items.map(i=>`<div class="hl"><span><b>${esc(i.n)}</b> ${i.w>0?esc(fmtW(i.w)+' '+h.unit):''}</span><span class="reps">${i.reps.map(x=>x<i.r?`<i>${x}</i>`:x).join(' · ')}${topR(i)>i.r?' <small>('+i.r+'–'+topR(i)+')</small>':''}</span></div>`).join('')}</article>`}).join('')+
+    return `<article class="hcard"><h3>${h.label?esc(h.label)+' · ':h.day?'Workout '+esc(h.day)+' · ':''}${esc(d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}))}<small>${mins?mins+' min':''} <button class="icon" style="display:inline-grid;vertical-align:middle;width:40px;height:40px" data-del="${h.id}" aria-label="Delete this workout">${ICON.x}</button></small></h3>
+    ${h.items.map(i=>`<div class="hl"><span><b>${esc(i.n)}</b> ${i.ws?esc(h.unit):i.w>0?esc(fmtW(i.w)+' '+h.unit):''}</span><span class="reps">${i.ws?i.reps.map((x,k)=>fmtW(i.ws[k])+'×'+(x<(i.rs?i.rs[k]:i.r)?`<i>${x}</i>`:x)).join(' · '):i.reps.map(x=>x<i.r?`<i>${x}</i>`:x).join(' · ')}${topR(i)>i.r?' <small>('+i.r+'–'+topR(i)+')</small>':''}</span></div>`).join('')}</article>`}).join('')+
   `<p class="note">Orange numbers are sets where you got fewer reps than planned.</p>`;
 }
 function settingsView(){
@@ -539,7 +602,42 @@ function settingsView(){
   <p class="note">${esc(syncLabel)}.</p>
   ${dataSection()}`;
 }
+function program531View(){
+  const P=p531(),unit=S.settings.unit,mains=[...new Set(P.days.map(x=>x.main))];
+  const mainOpts=[...new Set([...MAIN4,...LIB.filter(l=>l.c&&l.bar).map(l=>l.n),...S.custom.filter(c=>c.c).map(c=>c.n)])];
+  const weeks=[];for(let c=P.cycle;c<=P.cycle+1;c++)for(let wk=1;wk<=weeksN();wk++){if(c===P.cycle&&wk<P.week)continue;weeks.push([c,wk])}
+  const tmAt=(n,c)=>tmOf(n)+(c-P.cycle)*bump(n);
+  return `<p class="sub">5/3/1 runs in ${weeksN()}-week cycles. Each set is a percentage of your training max, and the last set of each lift is as many reps as you can. After each cycle the maxes go up ${kg()?'2.5 kg on upper body lifts and 5 kg on squat and deadlift':'5 lb on upper body lifts and 10 lb on squat and deadlift'}.</p>
+  <h2 class="h2">Training maxes</h2>
+  <div class="sgroup">${mains.map(n=>`<div class="srow"><div><div class="t">${esc(n)}</div><div class="d">Training max is 90% of your 1-rep max</div></div>
+   <div style="display:grid;gap:6px;justify-items:end">
+   <label class="tmf">1-rep max <input class="num" type="number" inputmode="decimal" min="0" step="any" value="${P.orm[n]?fmtW(P.orm[n]):''}" placeholder="–" data-orm="${esc(n)}" id="orm-${esc(n).replace(/\W/g,'')}" aria-label="${esc(n)} 1-rep max"></label>
+   <label class="tmf">Training max <input class="num" type="number" inputmode="decimal" min="0" step="any" value="${tmOf(n)?fmtW(tmOf(n)):''}" placeholder="–" data-tm="${esc(n)}" id="tm-${esc(n).replace(/\W/g,'')}" aria-label="${esc(n)} training max"></label></div></div>`).join('')}</div>
+  <h2 class="h2">Where you are</h2>
+  <div class="sgroup">
+   <div class="srow"><div class="t">Cycle</div><div class="step"><button data-pcycle="-1" aria-label="Earlier cycle">−</button><span class="num" style="width:44px;text-align:center;font-size:24px;font-weight:700">${P.cycle}</span><button data-pcycle="1" aria-label="Later cycle">+</button></div></div>
+   <div class="srow"><div><div class="t">Week</div><div class="d">${W531[P.week-1].lab}</div></div><div class="seg">${Array.from({length:weeksN()},(_,i)=>`<button data-pweek="${i+1}" aria-pressed="${P.week===i+1}">${i+1}</button>`).join('')}</div></div>
+   <div class="srow"><div><div class="t">Deload week</div><div class="d">A light fourth week at 40, 50 and 60%</div></div><button class="switch" role="switch" aria-checked="${P.deload!==false}" data-dl aria-label="Deload week"></button></div>
+   <div class="srow"><div><div class="t">Days per week</div><div class="d">One main lift each day</div></div><div class="step"><button data-dcount="-1" aria-label="One fewer day">−</button><span class="num" style="width:44px;text-align:center;font-size:24px;font-weight:700">${P.days.length}</span><button data-dcount="1" aria-label="One more day">+</button></div></div>
+  </div>
+  ${P.days.map((D,di)=>`<section class="lift editing" data-d531="${D.id}">
+    <div class="lhead"><h2 class="lname">Day ${di+1}</h2>${P.done.includes(D.id)?'<span class="up">Done this week</span>':''}</div>
+    <label class="check" style="color:var(--ink);font-weight:600">Main lift <select data-dmain aria-label="Day ${di+1} main lift" style="height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:16px">${mainOpts.map(n=>`<option ${n===D.main?'selected':''}>${esc(n)}</option>`).join('')}</select></label>
+    ${D.acc.map((a,i)=>{const L=liftInfo(a.n);return `<div class="prow" data-ai="${i}"><div class="ptop"><div class="pn"><b>${esc(a.n)}</b><span>${L.w>0?'Next '+esc(fmtW(L.w)+' '+unit):'Bodyweight'} · accessory</span></div><button class="icon" data-aact="del" aria-label="Remove ${esc(a.n)}">${ICON.x}</button></div>
+      <div class="edit"><label>Sets <span class="step"><button data-aact="sdown" aria-label="Fewer sets">−</button><span class="num" style="width:36px;text-align:center;font-size:22px;font-weight:700">${a.s}</span><button data-aact="sup" aria-label="More sets">+</button></span></label>
+      <label>Reps <span class="step"><button data-aact="rdown" aria-label="Lower bottom of rep range">−</button><span class="num" style="width:36px;text-align:center;font-size:22px;font-weight:700">${a.r}</span><button data-aact="rup" aria-label="Raise bottom of rep range">+</button></span></label>
+      <label>to <span class="step"><button data-aact="xdown" aria-label="Lower top of rep range">−</button><span class="num" style="width:36px;text-align:center;font-size:22px;font-weight:700">${topR(a)}</span><button data-aact="xup" aria-label="Raise top of rep range">+</button></span></label></div></div>`}).join('')}
+    <div style="margin-top:12px"><button class="btn" data-aact="add">+ Add an accessory to Day ${di+1}</button></div></section>`).join('')}
+  <h2 class="h2">Upcoming weeks</h2>
+  ${mains.some(n=>!tmOf(n))?'<p class="note">Enter every training max above to see the weights.</p>':weeks.map(([c,wk])=>`<article class="hcard${c===P.cycle&&wk===P.week?' cur':''}"><h3>Cycle ${c} · Week ${wk}<small>${W531[wk-1].lab}${c===P.cycle&&wk===P.week?' · this week':''}</small></h3>
+    ${P.days.map(D=>`<div class="hl"><b>${esc(D.main)}</b><span class="reps">${planFor(wk,tmAt(D.main,c)).map(p=>fmtW(p.w)+'×'+p.r+(p.a?'+':'')).join(' · ')}</span></div>`).join('')}</article>`).join('')}
+  ${mains.some(n=>!tmOf(n))?'':`<p class="note">Weights are in ${unit}, rounded to ${kg()?'2.5 kg':'5 lb'}. Next cycle assumes the usual increase.</p>`}`;
+}
 function programView(){
+  const head=`<div class="seg" role="radiogroup" aria-label="Program type" style="margin-bottom:14px;display:flex"><button style="flex:1" data-ptype="5x5" aria-pressed="${S.ptype!=='531'}">5×5 rotation</button><button style="flex:1" data-ptype="531" aria-pressed="${S.ptype==='531'}">5/3/1</button></div>`;
+  return head+(S.ptype==='531'?program531View():program5View());
+}
+function program5View(){
   const P=S.program,unit=S.settings.unit,n=P.days.length;
   const anyLifts=P.days.some(d=>d.items.length);
   return `<p class="sub">Set your workouts once. Each time you train, Lift Log starts the next one in order, and you can still swap a lift on the day.</p>
@@ -576,6 +674,7 @@ let pickMode={t:'today'};
 function choose(n){
   const m=pickMode;
   if(m.t==='swap'){const it=S.current?.items.find(i=>i.id===m.id);if(it)swapLift(it,n);sheetClose();tab='workout';render();toast('Swapped to '+n+' for today');return}
+  if(m.t==='d531'){const D=p531().days.find(d=>d.id===m.id);if(!D)return sheetClose();const L=liftInfo(n);D.acc.push({n,s:L.s,r:L.r,rx:topR(L)});touch();tab='program';render();picker(m);toast(n+' added');return}
   if(m.t==='day'){const D=S.program.days.find(d=>d.id===m.id);if(!D)return sheetClose();const L=liftInfo(n);D.items.push({n,s:L.s,r:L.r,rx:topR(L)});touch();tab='program';render();picker(m);toast(n+' added to Workout '+D.name);return}
   addLift(n);tab='workout';render();picker(m);toast(n+' added');
 }
@@ -583,6 +682,7 @@ function picker(mode){
   pickMode=mode||{t:'today'};const m=pickMode,unit=S.settings.unit;
   let title='Add a lift',inW;
   if(m.t==='day'){const D=S.program.days.find(d=>d.id===m.id);title='Add to Workout '+(D?D.name:'');inW=new Set(D?D.items.map(i=>i.n):[])}
+  else if(m.t==='d531'){const P=p531(),di=P.days.findIndex(d=>d.id===m.id),D=P.days[di];title='Add to Day '+(di+1);inW=new Set(D?D.acc.map(a=>a.n):[])}
   else if(m.t==='swap'){const it=S.current?.items.find(i=>i.id===m.id);title='Swap '+(it?it.n:'')+' today for';inW=new Set(it?[it.n]:[])}
   else inW=new Set((S.current?.items||[]).map(i=>i.n));
   const tag=m.t==='swap'?' · current':' · added';
@@ -603,6 +703,7 @@ function confirmFinish(){
   const W=S.current;if(!W)return;
   const rows=W.items.map(it=>{const o=outcome(it),u=S.settings.unit;
     if(o.skip)return `<div class="res"><span>${esc(it.n)}</span><span style="color:var(--mut)">No sets logged, skipped</span></div>`;
+    if(o.plan)return `<div class="res"><span>${esc(it.n)}</span><span class="${o.miss?'same':'up'}">${o.ar?'Last set '+fmtW(o.aw)+' × '+o.ar+', est. max '+fmtW(o.e1)+' '+u:o.miss?'Missed reps':'Done'}</span></div>`;
     if(o.deload)return `<div class="res"><span>${esc(it.n)}</span><span class="same">Missed 3 times, drops to ${fmtW(o.next)} ${u}</span></div>`;
     if(o.up)return `<div class="res"><span>${esc(it.n)}</span><span class="up">${fmtW(it.w)} → ${fmtW(o.next)} ${u} next time</span></div>`;
     if(o.clean)return `<div class="res"><span>${esc(it.n)}</span><span class="up">${o.acc&&it.w>0?'Goal met. Raise it when you\'re ready':'Goal met'}</span></div>`;
@@ -630,6 +731,23 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 $('view').addEventListener('click',e=>{
   const go=e.target.closest('[data-tab-go]');if(go){tab=go.dataset.tabGo;render();return}
   const add=e.target.closest('[data-add]');if(add){addLift(add.dataset.add);render();return}
+  const s5=e.target.closest('[data-start531]');if(s5){start531(s5.dataset.start531);render();scrollTo(0,0);return}
+  const pt=e.target.closest('[data-ptype]');if(pt){S.ptype=pt.dataset.ptype;if(S.ptype==='531')p531();touch();render();return}
+  const pcy=e.target.closest('[data-pcycle]');if(pcy){const P=p531();P.cycle=Math.max(1,P.cycle+ +pcy.dataset.pcycle);touch();render();return}
+  const pw=e.target.closest('[data-pweek]');if(pw){const P=p531();P.week=+pw.dataset.pweek;P.done=[];touch();render();return}
+  const dl=e.target.closest('[data-dl]');if(dl){const P=p531();P.deload=P.deload===false;if(P.week>weeksN())P.week=weeksN();touch();render();return}
+  const dc=e.target.closest('[data-dcount]');if(dc){const P=p531();
+    if(+dc.dataset.dcount>0){if(P.days.length>=6)return toast('Up to 6 days');const used=P.days.map(x=>x.main);P.days.push({id:uid(),main:MAIN4.find(m=>!used.includes(m))||'Squat',acc:[]})}
+    else if(P.days.length>1){const last=P.days[P.days.length-1];P.days.pop();P.done=P.done.filter(x=>x!==last.id)}
+    touch();render();return}
+  const aa=e.target.closest('[data-aact]');if(aa){const D=p531().days.find(x=>x.id===aa.closest('[data-d531]').dataset.d531);if(!D)return;const k=aa.dataset.aact;
+    if(k==='add')return picker({t:'d531',id:D.id});
+    const i=+aa.closest('[data-ai]').dataset.ai,a=D.acc[i];if(!a)return;if(a.rx==null)a.rx=a.r;
+    if(k==='del')D.acc.splice(i,1);
+    if(k==='sup')a.s=clamp(a.s+1,1,10);if(k==='sdown')a.s=clamp(a.s-1,1,10);
+    if(k==='rup'){a.r=clamp(a.r+1,1,100);if(a.rx<a.r)a.rx=a.r}if(k==='rdown')a.r=clamp(a.r-1,1,100);
+    if(k==='xup')a.rx=clamp(a.rx+1,1,100);if(k==='xdown'){a.rx=clamp(a.rx-1,1,100);if(a.r>a.rx)a.r=a.rx}
+    touch();render();return}
   const stt=e.target.closest('[data-start]');if(stt){startDay(stt.dataset.start);render();scrollTo(0,0);return}
   const pc=e.target.closest('[data-pcount]');if(pc){const P=S.program;
     if(+pc.dataset.pcount>0){if(P.days.length>=7)return toast('Up to 7 workouts');P.days.push({id:uid(),name:LETTERS[P.days.length],items:[]});touch();render()}
@@ -657,6 +775,7 @@ $('view').addEventListener('click',e=>{
   const cm=e.target.closest('[data-cmp]');if(cm){const L=S.lifts[cm.closest('[data-lift]').dataset.lift];if(L){L.cmp=!L.cmp;touch();render()}return}
   const inc=e.target.closest('[data-inc]');if(inc){const n=inc.closest('[data-lift]').dataset.lift,L=S.lifts[n],st=kg()?1.25:2.5;L.inc=Math.max(0,Math.round((L.inc+ +inc.dataset.inc*st)*100)/100);touch();render();return}
   const card=e.target.closest('.lift');const it=card&&S.current?.items.find(i=>i.id===card.dataset.id);
+  const amr=e.target.closest('[data-amr]');if(amr&&it){const d=setsFor(it),i=+amr.dataset.amr;if(d[i]!==null){d[i]=clamp(d[i]+ +amr.dataset.delta,0,50);touch();render()}return}
   const set=e.target.closest('[data-set]');if(set&&it){const was=setsFor(it).every(x=>x!==null);tapSet(it,+set.dataset.set);
     const now=setsFor(it).every(x=>x!==null);
     if(now&&!was&&!it.open){justDone=it.id;clearTimeout(justT);justT=setTimeout(()=>{justDone=null;render()},900)}
@@ -688,6 +807,9 @@ $('view').addEventListener('click',e=>{
 });
 $('view').addEventListener('change',e=>{
   const inp=e.target;
+  if(inp.matches('[data-orm]')){const P=p531(),n=inp.dataset.orm,v=parseFloat(inp.value);if(v>0){P.orm[n]=v;P.tm[n]=rnd(v*0.9)}else{delete P.orm[n]}touch();rerenderKeepFocus();return}
+  if(inp.matches('[data-tm]')){const P=p531(),n=inp.dataset.tm,v=parseFloat(inp.value);if(v>0)P.tm[n]=rnd(v);else delete P.tm[n];touch();rerenderKeepFocus();return}
+  if(inp.matches('[data-dmain]')){const D=p531().days.find(x=>x.id===inp.closest('[data-d531]').dataset.d531);if(D){D.main=inp.value;touch();render()}return}
   if(inp.matches('[data-incv]')){const n=inp.closest('[data-lift]').dataset.lift;const v=parseFloat(inp.value);if(v>=0){S.lifts[n].inc=v;touch()}render();return}
   const card=inp.closest('.lift');const it=card&&S.current?.items.find(i=>i.id===card.dataset.id);if(!it)return;
   const v=parseFloat(inp.value);const keepEdit=card.classList.contains('editing');
@@ -703,7 +825,8 @@ function setUnit(u){
   const toKg=u==='kg',f=toKg?0.45359237:1/0.45359237,round=toKg?2.5:5;
   S.settings.unit=u;
   for(const n in S.lifts){const L=S.lifts[n];L.w=Math.round(L.w*f/round)*round;L.inc=defInc(n)}
-  if(S.current)for(const it of S.current.items)it.w=Math.round(it.w*f/round)*round;
+  if(S.current)for(const it of S.current.items){it.w=Math.round(it.w*f/round)*round;if(it.plan)for(const q of it.plan)q.w=Math.round(q.w*f/round)*round}
+  const P5=S.p531;if(P5){for(const n in P5.tm)P5.tm[n]=Math.round(P5.tm[n]*f/round)*round;for(const n in (P5.orm||{}))P5.orm[n]=Math.round(P5.orm[n]*f/round)*round}
   touch();render();
 }
 
