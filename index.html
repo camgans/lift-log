@@ -241,7 +241,7 @@ function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify({S,H}))}catch(e
 const CFG=window.LIFTLOG_CONFIG||{};
 const cloudOn=!!(CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase&&window.supabase.createClient);
 let SB=null,USER=null,remoteTimer=null,pulling=false,syncLabel='Saved on this phone';
-let AUTH={email:'',sent:false,busy:false,msg:''};
+let AUTH={mode:'in',email:'',busy:false,msg:''};
 function touch(){S.updatedAt=Date.now();saveLocal();if(USER){clearTimeout(remoteTimer);remoteTimer=setTimeout(pushCloud,1200)}}
 function pushHist(){}
 function dropHist(){}
@@ -283,6 +283,7 @@ function initCloud(){
       const u=session&&session.user||null,was=USER&&USER.id;USER=u;
       if(USER&&USER.id!==was){syncLabel='Synced to '+(USER.email||'your account');setTimeout(pullCloud,0)}
       if(!USER)syncLabel='Saved on this phone';
+      if(ev==='PASSWORD_RECOVERY'){AUTH={mode:'newpw',email:'',busy:false,msg:''};tab='settings';render();return}
       if(tab==='settings')render();
     });
   }catch(e){}
@@ -290,38 +291,65 @@ function initCloud(){
 function accountSection(){
   if(!cloudOn)return '';
   const h2=`<h2 style="font:700 24px/1.1 'Barlow Condensed',sans-serif;margin:0 2px 8px">Account</h2>`;
+  const msg=AUTH.msg?`<p class="amsg">${esc(AUTH.msg)}</p>`:'';
+  const busy=AUTH.busy?'disabled':'';
+  if(AUTH.mode==='newpw')return h2+`<div class="sgroup" style="padding:14px"><div class="t" style="font-weight:600">Choose a new password</div>
+    <form data-form="newpw"><input class="tin" id="apw" type="password" autocomplete="new-password" placeholder="New password (at least 6 characters)" aria-label="New password">
+    ${msg}<button class="btn pri" type="submit" ${busy}>${AUTH.busy?'Saving…':'Save password'}</button></form></div>`;
   if(USER)return h2+`<div class="sgroup"><div class="srow"><div><div class="t">Signed in</div><div class="d">${esc(USER.email||'')}. Your workouts sync to any phone or computer you sign in on.</div></div></div>
     <div class="srow"><button class="btn small ghost" data-act="syncnow">Sync now</button><button class="btn small ghost" data-act="signout">Sign out</button></div></div>`;
-  const msg=AUTH.msg?`<p class="amsg">${esc(AUTH.msg)}</p>`:'';
-  if(!AUTH.sent)return h2+`<div class="sgroup" style="padding:14px"><div class="t" style="font-weight:600">Sign in with your email</div>
-    <p class="amsg">Sign in to keep your workouts safe and see them on any device. No password needed.</p>
-    <form data-form="email"><input class="tin" id="aemail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${esc(AUTH.email)}" aria-label="Email address">
-    ${msg}<button class="btn pri" type="submit" ${AUTH.busy?'disabled':''}>${AUTH.busy?'Sending…':'Email me a sign-in code'}</button></form></div>`;
-  return h2+`<div class="sgroup" style="padding:14px"><div class="t" style="font-weight:600">Check your email</div>
-    <p class="amsg">We sent a code to ${esc(AUTH.email)}. Type it here. If the email has a link instead, you can tap it, but it opens in your browser rather than this app.</p>
-    <form data-form="code"><input class="tin num" id="acode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code" aria-label="Sign-in code" style="font-size:24px;letter-spacing:.2em;text-align:center">
-    ${msg}<button class="btn pri" type="submit" ${AUTH.busy?'disabled':''}>${AUTH.busy?'Checking…':'Sign in'}</button></form>
-    <div class="row" style="margin-top:10px"><button class="btn small ghost" data-act="resend">Send a new code</button><button class="btn small ghost" data-act="otheremail">Use another email</button></div></div>`;
+  if(AUTH.mode==='check')return h2+`<div class="sgroup" style="padding:14px"><div class="t" style="font-weight:600">Check your email</div>
+    <p class="amsg">${esc(AUTH.msg)}</p>
+    <button class="btn pri" data-act="authin">Back to sign in</button></div>`;
+  const up=AUTH.mode==='up';
+  return h2+`<div class="sgroup" style="padding:14px"><div class="t" style="font-weight:600">${up?'Create your account':'Sign in'}</div>
+    <p class="amsg">${up?'Use the same email and password on your phone and computer to see your workouts on both.':'Sign in to keep your workouts safe and see them on any device.'}</p>
+    <form data-form="${up?'up':'in'}"><input class="tin" id="aemail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${esc(AUTH.email)}" aria-label="Email address">
+    <input class="tin" id="apw" type="password" autocomplete="${up?'new-password':'current-password'}" placeholder="${up?'Choose a password (at least 6 characters)':'Password'}" aria-label="Password">
+    ${msg}<button class="btn pri" type="submit" ${busy}>${AUTH.busy?'One moment…':(up?'Create account':'Sign in')}</button></form>
+    <div class="row" style="margin-top:10px">${up?'<button class="btn small ghost" data-act="authin">I already have an account</button>':'<button class="btn small ghost" data-act="authup">Create an account</button><button class="btn small ghost" data-act="authforgot">Forgot password</button>'}</div></div>`;
 }
-async function sendCode(){
-  const email=(($('aemail')||{}).value||AUTH.email||'').trim();
-  if(!/^\S+@\S+\.\S+$/.test(email)){AUTH.msg='Enter a valid email address.';return render()}
-  AUTH={email,sent:false,busy:true,msg:''};render();
-  try{
-    const {error}=await SB.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname}});
-    if(error)throw error;AUTH={email,sent:true,busy:false,msg:''};
-  }catch(e){AUTH={email,sent:false,busy:false,msg:"Couldn't send the email. "+((e&&e.message)||'Try again in a minute.')}}
-  render();
-}
-async function verifyCode(){
-  const token=(($('acode')||{}).value||'').replace(/\s+/g,'');
-  if(!token){AUTH.msg='Type the code from the email.';return render()}
+function authVals(){return {email:(($('aemail')||{}).value||AUTH.email||'').trim(),pw:(($('apw')||{}).value||'')}}
+function siteUrl(){return location.origin+location.pathname}
+async function authRun(mode,fn){
   AUTH.busy=true;AUTH.msg='';render();
-  try{const {error}=await SB.auth.verifyOtp({email:AUTH.email,token,type:'email'});if(error)throw error;AUTH={email:'',sent:false,busy:false,msg:''};toast('Signed in')}
-  catch(e){AUTH.busy=false;AUTH.msg="That code didn't work. Check it, or send a new one."}
-  render();
+  try{await fn()}catch(e){AUTH.mode=mode;AUTH.busy=false;AUTH.msg=authErr(e);render()}
 }
-$('view').addEventListener('submit',e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();if(f.dataset.form==='email')sendCode();if(f.dataset.form==='code')verifyCode()});
+function authErr(e){const m=(e&&e.message)||'';
+  if(/invalid login/i.test(m))return 'That email and password don\'t match. Check them, or tap Forgot password.';
+  if(/not confirmed/i.test(m))return 'Your account isn\'t confirmed yet. Tap the link in the email we sent you, then sign in here.';
+  if(/already registered|already been registered/i.test(m))return 'There\'s already an account with that email. Sign in instead.';
+  if(/rate limit|too many/i.test(m))return 'Too many emails were sent just now. Wait a few minutes and try again.';
+  return 'That didn\'t work. '+(m||'Check your connection and try again.')}
+async function signIn(){
+  const {email,pw}=authVals();AUTH.email=email;
+  if(!/^\S+@\S+\.\S+$/.test(email)||!pw){AUTH.msg='Enter your email and password.';return render()}
+  await authRun('in',async()=>{const {error}=await SB.auth.signInWithPassword({email,password:pw});if(error)throw error;
+    AUTH={mode:'in',email:'',busy:false,msg:''};toast('Signed in');render()});
+}
+async function signUp(){
+  const {email,pw}=authVals();AUTH.email=email;
+  if(!/^\S+@\S+\.\S+$/.test(email)){AUTH.msg='Enter a valid email address.';return render()}
+  if(pw.length<6){AUTH.msg='Choose a password with at least 6 characters.';return render()}
+  await authRun('up',async()=>{const {data,error}=await SB.auth.signUp({email,password:pw,options:{emailRedirectTo:siteUrl()}});if(error)throw error;
+    if(data&&data.session){AUTH={mode:'in',email:'',busy:false,msg:''};toast('Account created');render();return}
+    if(data&&data.user&&Array.isArray(data.user.identities)&&data.user.identities.length===0){AUTH={mode:'in',email,busy:false,msg:'There\'s already an account with that email. Sign in instead.'};render();return}
+    AUTH={mode:'check',email,busy:false,msg:'We sent a link to '+email+'. Tap it once to confirm your account (it may open in your browser). Then come back here and sign in with your email and password.'};render()});
+}
+async function forgotPw(){
+  const {email}=authVals();AUTH.email=email;
+  if(!/^\S+@\S+\.\S+$/.test(email)){AUTH.msg='Type your email above, then tap Forgot password.';return render()}
+  await authRun('in',async()=>{const {error}=await SB.auth.resetPasswordForEmail(email,{redirectTo:siteUrl()});if(error)throw error;
+    AUTH={mode:'check',email,busy:false,msg:'We sent a link to '+email+'. Tap it to choose a new password (it opens in your browser). Then come back here and sign in with the new password.'};render()});
+}
+async function newPw(){
+  const {pw}=authVals();
+  if(pw.length<6){AUTH.msg='Choose a password with at least 6 characters.';return render()}
+  await authRun('newpw',async()=>{const {error}=await SB.auth.updateUser({password:pw});if(error)throw error;
+    AUTH={mode:'in',email:'',busy:false,msg:''};toast('Password saved');render()});
+}
+$('view').addEventListener('submit',e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();const k=f.dataset.form;
+  if(k==='in')signIn();if(k==='up')signUp();if(k==='newpw')newPw()});
 
 /* Move or back up data with a transfer code */
 function exportCode(){const j=JSON.stringify({v:1,S:Object.assign({},S,{timer:null}),H});return 'LIFTLOG1:'+btoa(unescape(encodeURIComponent(j)))}
@@ -343,8 +371,8 @@ function dataSection(){
 function extraAct(act){
   if(act==='syncnow'){pullCloud().then(()=>{toast('Synced');if(tab==='settings')render()});return true}
   if(act==='signout'){confirmBox('Sign out?','Your data stays on this phone, but stops syncing until you sign in again.','Sign out',async()=>{try{await SB.auth.signOut()}catch(e){}USER=null;syncLabel='Saved on this phone';render()});return true}
-  if(act==='resend'){AUTH.sent=false;sendCode();return true}
-  if(act==='otheremail'){AUTH={email:'',sent:false,busy:false,msg:''};render();return true}
+  if(act==='authin'||act==='authup'){AUTH={mode:act==='authup'?'up':'in',email:(($('aemail')||{}).value||AUTH.email||'').trim(),busy:false,msg:''};render();return true}
+  if(act==='authforgot'){forgotPw();return true}
   if(act==='export'){const c=exportCode(),el=$('xcode');el.hidden=false;el.value=c;copyText(c,el).then(ok=>toast(ok?'Backup code copied':'Select the code and copy it'));return true}
   if(act==='import'){
     let j;try{j=readCode($('icode').value)}catch(e){toast("That code didn't work. Copy the whole code and try again.");return true}

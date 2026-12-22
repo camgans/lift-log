@@ -16,7 +16,8 @@ A phone-first barbell workout tracker: set up a rotation of workouts, tap a circ
 1. Make a free project at supabase.com.
 2. In the project's SQL Editor, run `supabase-setup.sql`.
 3. Under Authentication, URL Configuration, set the Site URL to the app's address and add it under Redirect URLs.
-4. Under Authentication, Emails, Magic Link template, add `{{ .Token }}` so the email includes a code to type into the app.
-5. Put the Project URL and publishable (anon) key in `config.js`.
+4. Put the Project URL and publishable (anon) key in `config.js`.
+
+People sign in with an email and password. Supabase emails a link once to confirm a new account, and for a forgotten password.
 
 Without these steps the app saves everything on the device only.

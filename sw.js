@@ -1,5 +1,5 @@
 // Lift Log service worker: works offline, picks up updates when online.
-const CACHE = 'liftlog-v2';
+const CACHE = 'liftlog-v3';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'config.js', 'vendor/supabase.js',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png'];
 
