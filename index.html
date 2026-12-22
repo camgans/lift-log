@@ -114,6 +114,19 @@ header h1 svg{flex:none}
 .chip{padding:10px 14px;border-radius:999px;background:var(--card);font-weight:600;min-height:44px}
 .chip.on{background:var(--ink);color:var(--bg)}
 .actions{margin-top:6px;display:grid;gap:10px}
+/* training days grid */
+.hmh{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.hmh b{font:700 22px/1.1 "Barlow Condensed",sans-serif}
+.hmh span{color:var(--mut);font-size:14px;text-align:right}
+.hm{display:grid;grid-template-columns:auto repeat(26,minmax(0,1fr));grid-template-rows:14px repeat(7,auto);grid-auto-flow:column;gap:3px;margin-top:10px}
+.hm span{display:block}
+.hm .m{font-size:11px;line-height:14px;color:var(--mut);white-space:nowrap}
+.hm .dl{font-size:10px;line-height:1;color:var(--mut);padding-right:4px;display:flex;align-items:center}
+.hm .d{aspect-ratio:1;border-radius:3px;background:var(--line);cursor:pointer}
+.hm .d.on{background:var(--acc)}
+.hm .d.f{background:none;cursor:default}
+.hm .d.t{outline:1.5px solid var(--ink);outline-offset:1px}
+@media(max-width:480px){.hm{grid-template-columns:auto repeat(18,minmax(0,1fr))}.hm>:nth-child(n+9):nth-child(-n+72){display:none}}
 /* timer */
 #timer{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--ink);color:var(--bg);padding:12px calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 16px);transform:translateY(110%);transition:transform .2s}
 #timer.show{transform:none}
@@ -538,17 +551,40 @@ function quickRow(W){
   const pool=[...recent(),'Squat','Bench Press','Barbell Row','Overhead Press','Deadlift'].filter((n,i,a)=>a.indexOf(n)===i&&!inW.has(n)).slice(0,6);
   return pool.length?`<div class="chips" style="justify-content:flex-start;margin-bottom:12px">${pool.map(n=>`<button class="chip" data-add="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>`:'';
 }
+function heatmap(){
+  const WK=26,today=new Date();today.setHours(0,0,0,0);
+  const key=d=>d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate();
+  const by={};for(const h of H){const k=key(new Date(h.date));(by[k]=by[k]||[]).push(h)}
+  const start=new Date(today);start.setDate(today.getDate()-today.getDay()-(WK-1)*7);
+  let cells='<span></span>'+['','Mon','','Wed','','Fri',''].map(l=>`<span class="dl">${l}</span>`).join(''),lastM=start.getMonth();
+  for(let w=0;w<WK;w++){
+    const ws=new Date(start);ws.setDate(start.getDate()+w*7);
+    const m=ws.getMonth();cells+=`<span class="m">${m!==lastM?esc(ws.toLocaleDateString(undefined,{month:'short'})):''}</span>`;lastM=m;
+    for(let d=0;d<7;d++){
+      const dt=new Date(ws);dt.setDate(ws.getDate()+d);
+      if(dt>today){cells+='<span class="d f"></span>';continue}
+      const hs=by[key(dt)]||[],lab=dt.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+      const what=hs.length?hs.map(h=>h.label||(h.day?'Workout '+h.day:'Workout')).join(', '):'No workout';
+      cells+=`<span class="d${hs.length?' on':''}${+dt===+today?' t':''}" data-t="${esc(lab+': '+what)}" title="${esc(lab+': '+what)}"></span>`;
+    }
+  }
+  const ago=new Date(today);ago.setDate(today.getDate()-29);
+  const n30=H.filter(h=>h.date>=+ago).length;
+  const sum=H.length?n30+' workout'+(n30===1?'':'s')+' in the last 30 days':'Days you train light up here';
+  return `<section class="lift"><div class="hmh"><b>Training days</b><span>${sum}</span></div><div class="hm" role="img" aria-label="Calendar of training days. ${esc(sum)}.">${cells}</div></section>`;
+}
 function workoutView(){
   const W=S.current,unit=S.settings.unit;
   const date=new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
   if(!W||!W.items.length){
+    const hm=heatmap();
     const rec=recent().slice(0,8),quick=rec.length?rec:['Squat','Bench Press','Barbell Row','Overhead Press','Deadlift'];
     if(S.ptype==='531'){
       const P=p531(),mains=[...new Set(P.days.map(x=>x.main))],missing=mains.filter(n=>!tmOf(n));
-      if(missing.length)return `<p class="sub">${esc(date)}</p><div class="empty"><h2>Enter your training maxes</h2><p>5/3/1 works every set out from a training max. Add one for ${esc(missing.join(', '))} and the weeks fill in.</p><button class="btn pri" data-tab-go="program">Open program</button></div>
+      if(missing.length)return `<p class="sub">${esc(date)}</p>${hm}<div class="empty"><h2>Enter your training maxes</h2><p>5/3/1 works every set out from a training max. Add one for ${esc(missing.join(', '))} and the weeks fill in.</p><button class="btn pri" data-tab-go="program">Open program</button></div>
         <div class="actions"><button class="btn ghost" data-act="picker">Pick lifts just for today</button></div>`;
       const D=next531(),plan=planFor(P.week,tmOf(D.main)),left=P.days.filter(x=>x!==D&&!P.done.includes(x.id));
-      return `<p class="sub">${esc(date)}</p>
+      return `<p class="sub">${esc(date)}</p>${hm}
       <section class="lift"><p class="kick">Cycle ${P.cycle} · Week ${P.week} · ${W531[P.week-1].lab}</p><h2 class="lname" style="font-size:34px;margin-bottom:6px">${esc(D.main)} day</h2>
       ${plan.map(p=>`<div class="nrow"><span><b>${esc(fmtW(p.w)+' '+unit)} × ${p.r}${p.a?'+':''}</b></span><span>${p.p}%</span></div>`).join('')}
       ${D.acc.map(a=>{const L=liftInfo(a.n);return `<div class="nrow"><span>${esc(a.n)}</span><span>${L.w>0?esc(fmtW(L.w)+' '+unit)+' · ':''}${fmtSR(a)}</span></div>`}).join('')}
@@ -560,7 +596,7 @@ function workoutView(){
     const days=progDays();
     if(days.length){
       const nx=nextDay();
-      return `<p class="sub">${esc(date)}</p>
+      return `<p class="sub">${esc(date)}</p>${hm}
       <section class="lift"><p class="kick">Next up</p><h2 class="lname" style="font-size:34px;margin-bottom:6px">Workout ${esc(nx.name)}</h2>
       ${nx.items.map(p=>{const L=liftInfo(p.n);return `<div class="nrow"><span><b>${esc(p.n)}</b></span><span>${L.w>0?esc(fmtW(L.w)+' '+unit)+' · ':''}${fmtSR(p)}</span></div>`}).join('')}
       <div style="margin-top:14px"><button class="btn pri" data-start="${nx.id}">Start Workout ${esc(nx.name)}</button></div></section>
@@ -568,7 +604,7 @@ function workoutView(){
       <div class="actions"><button class="btn ghost" data-tab-go="program">Edit program</button>
       <button class="btn ghost" data-act="picker">Pick lifts just for today</button></div>`;
     }
-    return `<p class="sub">${esc(date)}</p>
+    return `<p class="sub">${esc(date)}</p>${hm}
     <div class="empty"><h2>Set up your workouts</h2><p>Choose how many workouts you rotate through (A, B, C) and the lifts in each. After that, each day starts the next one.</p>
     <button class="btn pri" data-tab-go="program">Set up program</button></div>
     <p class="sub" style="margin-bottom:8px">Or just pick lifts for today</p>
@@ -769,6 +805,7 @@ $('panel').addEventListener('click',e=>{
 });
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 $('view').addEventListener('click',e=>{
+  const hd=e.target.closest('.hm [data-t]');if(hd){toast(hd.dataset.t);return}
   const go=e.target.closest('[data-tab-go]');if(go){tab=go.dataset.tabGo;render();return}
   const add=e.target.closest('[data-add]');if(add){addLift(add.dataset.add);render();return}
   const s5=e.target.closest('[data-start531]');if(s5){start531(s5.dataset.start531);render();scrollTo(0,0);return}
