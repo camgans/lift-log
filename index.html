@@ -687,12 +687,12 @@ function workoutView(){
   <button class="btn ghost" data-act="discard" style="color:var(--mut)">Discard workout</button></div>`;
 }
 function historyView(){
-  if(!H.length)return `<div class="empty"><h2>No workouts yet</h2><p>Finished workouts show up here with every set you logged.</p><button class="btn pri" data-tab-go="workout">Start a workout</button></div>`;
+  if(!H.length)return heatmap()+`<div class="empty"><h2>No workouts yet</h2><p>Finished workouts show up here with every set you logged.</p><button class="btn pri" data-tab-go="workout">Start a workout</button></div>`;
   const now=new Date(),month=H.filter(h=>{const d=new Date(h.date);return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear()}).length;
   const week=H.filter(h=>Date.now()-h.date<7*864e5).length;
   const sq=H.find(h=>h.items.some(i=>i.n==='Squat'));
   const sqW=sq?sq.items.find(i=>i.n==='Squat').w+' '+sq.unit:'–';
-  return `<div class="stats"><div class="stat"><div class="big">${week}</div><div>last 7 days</div></div>
+  return heatmap()+`<div class="stats"><div class="stat"><div class="big">${week}</div><div>last 7 days</div></div>
   <div class="stat"><div class="big">${month}</div><div>this month</div></div>
   <div class="stat"><div class="big">${esc(sqW)}</div><div>latest squat</div></div></div>`+
   H.map(h=>{const d=new Date(h.date),mins=h.start?Math.round((h.date-h.start)/60000):0;
