@@ -514,16 +514,23 @@ function ensureWorkout(){if(!S.current)S.current={started:Date.now(),items:[]};r
 const LETTERS='ABCDEFG';
 function progDays(){return S.program.days.filter(d=>d.items.length)}
 function nextDay(){const P=S.program;let d=P.days[P.next%Math.max(1,P.days.length)];if(!d||!d.items.length)d=progDays()[0];return d}
+/* Program tab is the source of truth for sets and reps: today's day first, then the active program, then the other program, then the lift's own saved defaults. */
+function progEntry(n,dayId){
+  const five=()=>{const ds=S.program.days;const d=dayId&&ds.find(x=>x.id===dayId);return (d&&d.items.find(p=>p.n===n))||ds.reduce((f,x)=>f||x.items.find(p=>p.n===n),null)};
+  const p531a=()=>{const P=S.p531;return P&&P.days?P.days.reduce((f,x)=>f||(x.acc||[]).find(a=>a.n===n),null):null};
+  return S.ptype==='531'?(p531a()||five()):(five()||p531a());
+}
+function progSR(n,dayId){const e=progEntry(n,dayId),L=liftInfo(n),src=e||L;return{s:src.s,r:src.r,rx:topR(src)}}
 function startDay(id){
   const D=S.program.days.find(d=>d.id===id);if(!D)return;
   S.current={started:Date.now(),items:[],dayId:id,day:D.name};
   for(const p of D.items){const L=liftInfo(p.n);S.current.items.push({id:uid(),n:p.n,w:L.w,s:p.s,r:p.r,rx:topR(p),done:Array(p.s).fill(null)})}
   touch();
 }
-function swapLift(it,n){const L=liftInfo(n);if(S.timer&&S.timer.key.startsWith(it.id+':'))stopTimer();if(it.plan){it.s=it.plan.length;it.r=it.rx=it.plan[0].r;delete it.plan;delete it.lab}it.n=n;it.w=L.w;it.done=Array(it.s).fill(null);touch()}
+function swapLift(it,n){const L=liftInfo(n),sr=progSR(n,S.current&&S.current.dayId);if(S.timer&&S.timer.key.startsWith(it.id+':'))stopTimer();if(it.plan){delete it.plan;delete it.lab}it.n=n;it.w=L.w;it.s=sr.s;it.r=sr.r;it.rx=sr.rx;it.done=Array(it.s).fill(null);touch()}
 function addLift(n){
   const W=ensureWorkout();const L=liftInfo(n);
-  W.items.push({id:uid(),n,w:L.w,s:L.s,r:L.r,rx:topR(L),done:Array(L.s).fill(null)});touch();
+  const sr=progSR(n,W.dayId);W.items.push({id:uid(),n,w:L.w,s:sr.s,r:sr.r,rx:sr.rx,done:Array(sr.s).fill(null)});touch();
 }
 function setsFor(it){if(it.done.length!==it.s){const d=it.done.slice(0,it.s);while(d.length<it.s)d.push(null);it.done=d}return it.done}
 function tapSet(it,i){
@@ -555,7 +562,7 @@ function finishWorkout(){
     const o=outcome(it);if(o.skip)continue;
     if(o.plan){items.push({n:it.n,w:it.w,r:it.r,rx:it.r,ws:it.plan.map(p=>p.w),rs:it.plan.map(p=>p.r),reps:setsFor(it).map(x=>x===null?0:x)});continue}
     const L=liftInfo(it.n);
-    L.w=o.next;L.s=it.s;L.r=it.r;L.rx=topR(it);L.fails=o.clean||o.deload?0:o.fails;L.fw=L.fails?it.w:null;
+    L.w=o.next;if(!progEntry(it.n)){L.s=it.s;L.r=it.r;L.rx=topR(it)}L.fails=o.clean||o.deload?0:o.fails;L.fw=L.fails?it.w:null;
     items.push({n:it.n,w:it.w,r:it.r,rx:topR(it),reps:setsFor(it).map(x=>x===null?0:x)});
   }
   if(items.length){const h={id:uid(),date:Date.now(),start:W.started,unit:S.settings.unit,items};if(W.day)h.day=W.day;if(W.label)h.label=W.label;H.unshift(h);pushHist(h)}
@@ -706,7 +713,7 @@ function settingsView(){
   </div>
   <h2 style="font:700 24px/1.1 'Barlow Condensed',sans-serif;margin:18px 2px 8px">Your lifts</h2>
   <p class="note" style="margin-top:0">Next weight is what a lift starts at next time. Compound lifts go up by the jump after a workout where every set hits its reps (the top number when you use a range). Accessory lifts don't go up on their own. If a compound lift misses reps three workouts in a row at the same weight, it drops 10% (rounded to the nearest 5 lb or 2.5 kg) and climbs back up by the jump. A workout where it hits its reps starts the count over.</p>
-  ${known.length?`<div class="sgroup">${known.map(n=>{const L=S.lifts[n];const isC=S.custom.some(c=>c.n===n);return `<div class="srow lrow" data-lift="${esc(n)}"><div><div class="t">${esc(n)}</div><div class="d">Next ${fmtW(L.w)} ${unit} · ${fmtSR(L)}${L.fails?` · missed ${L.fails} of 3`:''}${isC?` · <button style="color:var(--acc);font-weight:600;padding:4px 0" data-rmcustom="${esc(n)}">remove</button>`:''}</div></div>
+  ${known.length?`<div class="sgroup">${known.map(n=>{const L=S.lifts[n];const isC=S.custom.some(c=>c.n===n);return `<div class="srow lrow" data-lift="${esc(n)}"><div><div class="t">${esc(n)}</div><div class="d">Next ${fmtW(L.w)} ${unit} · ${fmtSR(progSR(n))}${L.fails?` · missed ${L.fails} of 3`:''}${isC?` · <button style="color:var(--acc);font-weight:600;padding:4px 0" data-rmcustom="${esc(n)}">remove</button>`:''}</div></div>
    <div style="display:grid;gap:6px;justify-items:end"><label class="check" style="min-height:32px">Compound <button class="switch" role="switch" aria-checked="${!!L.cmp}" data-cmp aria-label="${esc(n)} is a compound lift"></button></label>
    <label style="display:flex;align-items:center;gap:6px;color:var(--mut);font-size:14px;${L.cmp?'':'opacity:.45'}">Jump <span class="step"><button data-inc="-1" aria-label="Smaller jump">−</button><input class="num" type="number" inputmode="decimal" step="any" min="0" value="${fmtW(L.inc)}" data-incv aria-label="${esc(n)} weight jump"><button data-inc="1" aria-label="Bigger jump">+</button></span></label></div></div>`}).join('')}</div>`:`<p class="note">Lifts you use show up here.</p>`}
   <p class="note">${esc(syncLabel)}.</p>
